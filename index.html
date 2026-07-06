@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa Mundial dos Ritmos Musicais 🎵</title>
+<style>
+  :root{
+    --azul:#1a3c6e; --azul2:#2f5da8; --claro:#e8eef7; --dourado:#e0a832;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{font-family:'Segoe UI',Helvetica,Arial,sans-serif; background:#0e1626; color:#e8eef7; overflow-x:hidden;}
+  header{padding:18px 24px 10px; text-align:center;}
+  header h1{font-size:clamp(18px,3vw,28px); color:#fff;}
+  header p{color:#9fb3d1; font-size:13px; margin-top:4px;}
+  .legenda{display:flex; gap:14px; justify-content:center; flex-wrap:wrap; font-size:11px; color:#9fb3d1; margin-top:8px;}
+  .legenda span{display:flex; align-items:center; gap:5px;}
+  .legenda i{width:12px; height:12px; border-radius:2px; display:inline-block;}
+  #wrap{position:relative; width:100%; max-width:1400px; margin:0 auto;}
+  #mapa{width:100%; height:auto; display:block; cursor:grab;}
+  #mapa:active{cursor:grabbing;}
+  .pais{stroke:#0e1626; stroke-width:.4; transition:opacity .15s;}
+  .pais:hover{opacity:.75; stroke:#e0a832; stroke-width:1.2;}
+  #tooltip{
+    position:fixed; pointer-events:none; z-index:50; display:none;
+    background:#101d33f2; border:1px solid var(--azul2); border-radius:10px;
+    padding:10px 14px; max-width:270px; box-shadow:0 8px 24px #0009; font-size:13px;
+  }
+  #tooltip h3{font-size:15px; color:#fff; margin-bottom:4px;}
+  #tooltip ol{margin:4px 0 2px 18px; color:#cfe0f5;}
+  #tooltip .dica{color:#e0a832; font-size:11px; margin-top:6px;}
+  /* painel lateral */
+  #painel{
+    position:fixed; top:0; right:-420px; width:min(400px,92vw); height:100vh; z-index:60;
+    background:#101d33; border-left:2px solid var(--azul2); padding:22px;
+    overflow-y:auto; transition:right .25s ease; box-shadow:-10px 0 30px #0008;
+  }
+  #painel.aberto{right:0;}
+  #painel .fechar{position:absolute; top:12px; right:14px; background:none; border:none; color:#9fb3d1; font-size:22px; cursor:pointer;}
+  #painel h2{color:#fff; font-size:22px; margin-bottom:2px;}
+  #painel .sub{color:#9fb3d1; font-size:12px; margin-bottom:14px;}
+  .stats{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0;}
+  .stat{background:#16253f; border-radius:8px; padding:8px 10px;}
+  .stat b{display:block; color:#e0a832; font-size:15px;}
+  .stat span{font-size:10.5px; color:#9fb3d1;}
+  #painel h4{color:#e0a832; font-size:13px; text-transform:uppercase; letter-spacing:.5px; margin:14px 0 6px;}
+  #painel ol{margin-left:20px; line-height:1.7; font-size:14px;}
+  .tags{display:flex; flex-wrap:wrap; gap:6px;}
+  .tag{background:#1e3255; border-radius:20px; padding:4px 11px; font-size:12px; color:#cfe0f5;}
+  #painel .obs{font-size:13px; color:#b8c9e2; line-height:1.5; background:#16253f; border-left:3px solid var(--dourado); padding:8px 10px; border-radius:0 8px 8px 0; margin-top:6px;}
+  footer{text-align:center; color:#5f7396; font-size:11px; padding:14px;}
+  #busca{
+    display:block; margin:10px auto 0; width:min(340px,90vw); padding:8px 14px;
+    border-radius:20px; border:1px solid var(--azul2); background:#101d33; color:#fff; font-size:13px;
+  }
+  #erro{display:none; text-align:center; color:#e07b7b; padding:30px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>🎵 Mapa Mundial dos Ritmos Musicais</h1>
+  <p>Passe o mouse sobre um país para ver os 5 principais ritmos • Clique para subgêneros, audiência e dados de mercado • Role para dar zoom</p>
+  <div class="legenda">
+    <span><i style="background:#e0a832"></i> Top 20 audiência YouTube</span>
+    <span><i style="background:#2f5da8"></i> Top 20 mercado fonográfico</span>
+    <span><i style="background:#3d7a5c"></i> Com dados detalhados</span>
+    <span><i style="background:#2a3a52"></i> Dados resumidos</span>
+  </div>
+  <input id="busca" type="text" placeholder="🔍 Buscar país... (ex.: Brasil, Japão, Nigéria)">
+</header>
+<div id="wrap">
+  <svg id="mapa"></svg>
+  <div id="tooltip"></div>
+</div>
+<div id="painel">
+  <button class="fechar" onclick="fecharPainel()">✕</button>
+  <div id="painel-conteudo"></div>
+</div>
+<div id="erro">Não foi possível carregar o mapa. Verifique sua conexão com a internet e recarregue a página.</div>
+<footer>Atualizado: Julho/2026 • Fontes: IFPI Global Music Report 2026, WorldPopulationReview, Luminate/Chartmetric, benchmarks RPM 2025-26 • Prof. Igor Roque</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+/* =====================================================================
+   BASE DE DADOS — EDITE AQUI (atualize a cada trimestre)
+   Chave = código ISO numérico do país (sem zeros à esquerda).
+   Campos: c=código bandeira (ISO-2), n=nome, l=idioma, g=Top 5 ritmos,
+           s=subgêneros, u=usuários YouTube, p=penetração, r=RPM música (US$),
+           m=posição no mercado fonográfico, o=observação, t=tier de cor
+           t: 1=top-20 audiência YT, 2=top-20 mercado IFPI, 3=detalhado, 4=resumido
+   ===================================================================== */
+const DADOS = {
+// ---------- TOP 20 AUDIÊNCIA YOUTUBE ----------
+356:{c:"in",n:"Índia",l:"Hindi + línguas regionais",t:1,u:"491 mi",p:"34%",r:"0,20–0,60",m:"~14º mercado IFPI",
+ g:["Filmi / Bollywood","Punjabi pop","Bhojpuri","Devocional (bhajans)","Indie / hip-hop hindi"],
+ s:["Haryanvi","Tamil & Telugu film","Ghazal","Sufi / qawwali","Lo-fi hindi"],
+ o:"Maior audiência de YouTube do mundo — a T-Series é o maior canal do planeta. Fenômeno regional: artistas bhojpuri (Pawan Singh, Khesari Lal Yadav, Shilpi Raj) vivem no top 10 global de views."},
+840:{c:"us",n:"Estados Unidos",l:"Inglês / Espanhol",t:1,u:"253 mi",p:"73%",r:"1,50–4,00",m:"1º mercado IFPI (+3,3%)",
+ g:["Hip-hop / R&B","Pop","Country","Latina (regional mexicano, reggaeton)","Rock"],
+ s:["Trap","Drill","Indie pop","EDM","Christian / worship"],
+ o:"Hip-hop/R&B é o gênero nº 1 em streams (Luminate); country é o que mais cresce em share; a música latina cresce mais rápido que qualquer gênero core. Maior RPM em valor absoluto."},
+76:{c:"br",n:"Brasil",l:"Português",t:1,u:"144 mi",p:"68%",r:"0,40–1,20",m:"8º mercado IFPI (+14,1%)",
+ g:["Sertanejo","Pagode","Funk brasileiro","Gospel","Forró"],
+ s:["Arrocha","Piseiro","Trap BR","MPB","Brega funk"],
+ o:"Sertanejo reinou 7 anos no streaming; em 2025 o pagode assumiu o topo, mas o artista mais ouvido seguiu sendo dupla sertaneja (Henrique & Juliano). Mercado gospel gigantesco e fiel."},
+360:{c:"id",n:"Indonésia",l:"Indonésio",t:1,u:"143 mi",p:"50%",r:"0,20–0,60",m:"Fora do top 20",
+ g:["Pop indonésio","Dangdut","Koplo","Hip-hop / hipdut","Rock & indie"],
+ s:["Campursari","Keroncong","Pop Melayu","Remix DJ / funkot","Religioso (sholawat)"],
+ o:"O híbrido 'hipdut' (dangdut + hip-hop) é apontado como possível próximo gênero de exportação da Ásia. Audiência jovem e enorme, RPM baixo."},
+484:{c:"mx",n:"México",l:"Espanhol",t:1,u:"84 mi",p:"64%",r:"0,40–1,20",m:"10º mercado IFPI (+13,3%) — 1ª vez no top 10",
+ g:["Regional mexicano / corridos tumbados","Banda","Norteño","Pop latino","Reggaeton"],
+ s:["Mariachi","Sierreño","Cumbia mexicana","Grupera","Trap latino"],
+ o:"O regional mexicano conquistou os EUA (Peso Pluma como símbolo) — canais do gênero monetizam em RPM americano com audiência bilíngue."},
+392:{c:"jp",n:"Japão",l:"Japonês",t:1,u:"79 mi",p:"64%",r:"1,00–2,50",m:"2º mercado IFPI (+8,9%)",
+ g:["J-pop","Anime songs","J-rock","City pop","Vocaloid"],
+ s:["Idol","Enka","J-hip-hop","Game OST","Shibuya-kei"],
+ o:"Maior mercado de música física do mundo (CDs/vinil). Audiência fiel e RPM alto, mas culturalmente fechado — difícil entrar sem domínio do idioma."},
+276:{c:"de",n:"Alemanha",l:"Alemão",t:1,u:"66 mi",p:"78%",r:"1,00–2,50",m:"5º mercado IFPI (+1,7%)",
+ g:["Deutschrap","Pop","Schlager","Techno / eletrônica","Rock"],
+ s:["Volksmusik","Hardstyle","Indie alemão","Metal","Neue Deutsche Welle"],
+ o:"Schlager (público mais velho e fiel) e música de relaxamento em alemão são nichos subatendidos com RPM alto."},
+704:{c:"vn",n:"Vietnã",l:"Vietnamita",t:1,u:"62 mi",p:"62%",r:"0,20–0,50",m:"Fora do top 20",
+ g:["V-pop","Balada vietnamita","Bolero","Rap Việt","Indie"],
+ s:["Nhạc trẻ","Nhạc vàng","Vinahouse / EDM","Lo-fi Việt","OST"],
+ o:"Mercado jovem em crescimento rápido; o programa Rap Việt transformou o rap em fenômeno nacional."},
+608:{c:"ph",n:"Filipinas",l:"Filipino / Inglês",t:1,u:"58 mi",p:"50%",r:"0,20–0,60",m:"Fora do top 20",
+ g:["OPM (Original Pilipino Music)","Baladas / love songs","Pop","Hip-hop filipino","Karaokê & covers"],
+ s:["P-pop (SB19)","Kundiman","Budots","Worship","Acoustic covers"],
+ o:"Cultura de karaokê fortíssima: lyric videos e instrumentais têm demanda estrutural. A diáspora assiste de países de RPM alto (EUA, Golfo, Canadá)."},
+792:{c:"tr",n:"Turquia",l:"Turco",t:1,u:"58 mi",p:"66%",r:"0,30–0,80",m:"Fora do top 20",
+ g:["Rap turco","Pop turco","Arabesk","Anatolian rock","Folk (türkü)"],
+ s:["Arabesk-trap","Slow türkçe","Deep house turco","Aşık / ozan","Sufi"],
+ o:"Em 2025 o rap dominou praticamente todas as categorias do Wrapped turco; o arabesk segue vivo se fundindo com pop e trap."},
+586:{c:"pk",n:"Paquistão",l:"Urdu / Punjabi",t:1,u:"56 mi",p:"22%",r:"0,10–0,40",m:"Fora do top 20",
+ g:["Pop urdu (Coke Studio)","Punjabi pop","Qawwali / sufi","Filmi (Bollywood/Lollywood)","Hip-hop paquistanês"],
+ s:["Ghazal","Naat (devocional)","Folk sindi & pashto","Bhangra","Indie"],
+ o:"Penetração de apenas 22% = enorme espaço de crescimento. Coke Studio é fenômeno nacional e de diáspora."},
+826:{c:"gb",n:"Reino Unido",l:"Inglês",t:1,u:"55 mi",p:"79%",r:"1,20–3,00",m:"3º mercado IFPI",
+ g:["Pop","Rap / drill UK","Dance / eletrônica","Rock & indie","Afrobeats / afroswing"],
+ s:["Grime","UK garage","House","Amapiano UK","Punk revival"],
+ o:"Mercado maduro, RPM alto, concorrência máxima. Exportador global de pop e eletrônica."},
+818:{c:"eg",n:"Egito",l:"Árabe",t:1,u:"51 mi",p:"43%",r:"0,15–0,40",m:"Fora do top 20",
+ g:["Mahraganat","Pop árabe","Shaabi","Rap egípcio","Clássicos (Umm Kulthum)"],
+ s:["Trap árabe","Anasheed (religioso)","EDM árabe","OST de novelas","Sawahli"],
+ o:"Hub cultural do mundo árabe: conteúdo egípcio viaja por toda a região MENA (+15,2% a.a.). Mahraganat domina a juventude apesar de tentativas de banimento."},
+250:{c:"fr",n:"França",l:"Francês",t:1,u:"50 mi",p:"76%",r:"1,00–2,50",m:"6º mercado IFPI (+3,7%)",
+ g:["Rap francês","Pop / variété","Eletrônica / French house","Afro-francês","Chanson"],
+ s:["Zouk","Raï","Drill FR","Indie","Jazz manouche"],
+ o:"O rap francês é hegemônico nos charts há uma década — segundo maior mercado de rap do mundo."},
+764:{c:"th",n:"Tailândia",l:"Tailandês",t:1,u:"48 mi",p:"66%",r:"0,30–0,70",m:"Fora do top 20",
+ g:["T-pop","Luk thung","Mor lam","Indie thai","Hip-hop thai"],
+ s:["Phleng phuea chiwit","String pop","OST de lakorn","EDM","Lo-fi thai"],
+ o:"Luk thung e mor lam (gêneros do interior) têm públicos enormes e fidelíssimos — nicho estrutural pouco explorado profissionalmente."},
+50:{c:"bd",n:"Bangladesh",l:"Bengali",t:1,u:"45 mi",p:"57%",r:"0,10–0,30",m:"Fora do top 20",
+ g:["Pop bengali","Folk (baul)","Músicas de filme","Rock / band music","Hip-hop bengali"],
+ s:["Rabindra sangeet","Nazrul geeti","Gojol (islâmico)","Adhunik","Indie"],
+ o:"Audiência grande e crescente, monetização ainda fraca."},
+410:{c:"kr",n:"Coreia do Sul",l:"Coreano",t:1,u:"43 mi",p:"84%",r:"1,00–2,50",m:"7º mercado IFPI",
+ g:["K-pop","K-hip-hop","Baladas (OST)","Trot","Indie coreano"],
+ s:["K-R&B","City pop coreano","Rock","EDM","Fandom content"],
+ o:"Mercado de fandom: física, lightsticks, streams coordenados. Entrar como criador independente é quase impossível; nichos derivados (instrumentais, playlists, 8D) funcionam."},
+380:{c:"it",n:"Itália",l:"Italiano",t:1,u:"42 mi",p:"71%",r:"0,80–2,00",m:"~12º mercado IFPI",
+ g:["Pop italiano","Trap / rap italiano","Cantautori","Dance / eletrônica","Clássico & ópera"],
+ s:["Indie italiano","Neomelodico napolitano","Liscio","Rock","Hits de Sanremo"],
+ o:"Sanremo segue ditando o pop nacional; trap italiano domina os jovens."},
+724:{c:"es",n:"Espanha",l:"Espanhol",t:1,u:"40 mi",p:"83%",r:"0,80–2,00",m:"~13º mercado IFPI",
+ g:["Urbano latino / reggaeton","Pop espanhol","Flamenco & flamenco pop","Indie espanhol","Trap"],
+ s:["Copla","Rumba catalana","Techno / house","Cantautor","Bakalao"],
+ o:"Porta de entrada de RPM europeu para conteúdo em espanhol — que também serve toda a América Latina."},
+32:{c:"ar",n:"Argentina",l:"Espanhol",t:1,u:"32 mi",p:"78%",r:"0,30–0,80",m:"Fora do top 20",
+ g:["Trap argentino","Cumbia","Rock nacional","Cuarteto","Pop latino"],
+ s:["Tango","Folklore","RKT","Cumbia villera","Indie"],
+ o:"A cena trap argentina (Duki, Bizarrap) tem influência desproporcional em todo o mundo hispânico."},
+// ---------- OUTROS TOP-20 MERCADO FONOGRÁFICO ----------
+156:{c:"cn",n:"China",l:"Mandarim",t:2,u:"YouTube bloqueado",p:"—",r:"—",m:"4º mercado IFPI (+20,1%)",
+ g:["C-pop / Mandopop","OST de dramas","Pop tradicional chinês","Rap chinês","Folk / guofeng"],
+ s:["Cantopop","Douyin hits","EDM","Rock chinês","Clássico instrumental"],
+ o:"Mercado que mais cresce no top 20, mas o YouTube é bloqueado — consumo em plataformas locais (Tencent, NetEase, Douyin)."},
+124:{c:"ca",n:"Canadá",l:"Inglês / Francês",t:2,u:"32 mi",p:"79%",r:"1,50–4,00",m:"9º mercado IFPI (+5,6%)",
+ g:["Pop","Hip-hop / R&B","Country","Rock & indie","Francófona (Québec)"],
+ s:["EDM","Folk","Trap","Worship","Indie francophone"],
+ o:"Celeiro de superstars globais (Drake, Weeknd, Bieber). RPM alto."},
+36:{c:"au",n:"Austrália",l:"Inglês",t:2,u:"21 mi",p:"80%",r:"2,00–5,00",m:"13º mercado IFPI",
+ g:["Pop","Hip-hop","Rock & indie","Country","Eletrônica"],
+ s:["Surf rock","Drum & bass","Worship (Hillsong)","Folk","Metalcore"],
+ o:"2º maior RPM geral do mundo (~US$ 7,6) — audiência pequena que paga muito caro por view."},
+528:{c:"nl",n:"Holanda",l:"Holandês",t:2,u:"15 mi",p:"81%",r:"1,50–4,00",m:"~14º mercado IFPI",
+ g:["Pop","Hip-hop holandês","Dance / EDM","Levenslied","Indie"],
+ s:["Hardstyle","Trance","Nederpop","Urban NL","Techno"],
+ o:"Berço global da EDM (Tiësto, Armin, Martin Garrix)."},
+752:{c:"se",n:"Suécia",l:"Sueco",t:2,u:"9 mi",p:"81%",r:"2,00–5,00",m:"~16º mercado IFPI",
+ g:["Pop","Hip-hop sueco","EDM / house","Rock & metal","Epadunk"],
+ s:["Schlager sueco","Indie","Melodifestivalen hits","Folk","Techno"],
+ o:"Maior exportador de pop per capita do mundo (Max Martin, ABBA, Avicii)."},
+756:{c:"ch",n:"Suíça",l:"Alemão / Francês / Italiano",t:2,u:"7 mi",p:"75%",r:"3,00–6,00",m:"~17º mercado IFPI",
+ g:["Pop","Rap suíço","Schlager & volksmusik","Eletrônica","Rock"],
+ s:["Mundart-rap","Indie","House","Folk alpino","Jazz"],
+ o:"RPM geral ~US$ 6,8 — um dos públicos mais valiosos do mundo por view."},
+56:{c:"be",n:"Bélgica",l:"Holandês / Francês",t:2,u:"9 mi",p:"76%",r:"1,50–3,50",m:"~18º mercado IFPI",
+ g:["Pop","Rap belga","EDM (Tomorrowland)","Levenslied / chanson","Indie"],
+ s:["Techno","New beat","Urban FR","Folk flamengo","House"],o:"Casa do Tomorrowland — capital simbólica da EDM mundial."},
+40:{c:"at",n:"Áustria",l:"Alemão",t:2,u:"7 mi",p:"84%",r:"2,00–4,50",m:"~19º mercado IFPI",
+ g:["Pop","Austropop","Schlager","Rap","Eletrônica"],
+ s:["Volksmusik","Indie","Techno","Clássico (Viena)","Rock"],o:""},
+616:{c:"pl",n:"Polônia",l:"Polonês",t:2,u:"29 mi",p:"76%",r:"0,80–2,00",m:"~20º mercado IFPI",
+ g:["Pop polonês","Rap polonês","Disco polo","Rock","Eletrônica"],
+ s:["Trap PL","Folk highlander","Indie","Metal","Worship católico"],
+ o:"Disco polo é um fenômeno local de audiência gigante e pouco prestígio — nicho clássico de oceano azul."},
+// ---------- AMÉRICAS ----------
+170:{c:"co",n:"Colômbia",l:"Espanhol",t:3,u:"31 mi",p:"58%",r:"0,30–0,80",m:"Fora do top 20",
+ g:["Reggaeton","Vallenato","Pop latino","Salsa","Música popular (despecho)"],
+ s:["Champeta","Cumbia","Trap latino","Joropo","Tropipop"],
+ o:"Berço de Karol G, Shakira, Maluma — potência exportadora do urbano latino."},
+604:{c:"pe",n:"Peru",l:"Espanhol",t:3,u:"19 mi",p:"56%",g:["Cumbia peruana","Huayno","Reggaeton","Salsa","Rock en español"],s:["Chicha","Festejo afro-peruano","Trap","Folclore andino","Baladas"],o:""},
+152:{c:"cl",n:"Chile",l:"Espanhol",t:3,u:"15 mi",p:"75%",g:["Reggaeton / trap chileno","Cumbia chilena","Pop latino","Rock","Folclore"],s:["Corridos (influência)","Indie","Baladas","Nueva canción","EDM"],o:""},
+862:{c:"ve",n:"Venezuela",l:"Espanhol",t:4,g:["Reggaeton","Música llanera","Salsa","Pop latino","Gaita zuliana"],s:["Changa tuki","Vallenato","Baladas","Gospel","Trap"],o:""},
+218:{c:"ec",n:"Equador",l:"Espanhol",t:4,u:"11 mi",g:["Tecnocumbia","Pasillo","Reggaeton","Chicha","Pop latino"],o:""},
+68:{c:"bo",n:"Bolívia",l:"Espanhol",t:4,u:"6 mi",g:["Cumbia boliviana","Folclore andino","Reggaeton","Caporales & morenada","Pop latino"],o:""},
+600:{c:"py",n:"Paraguai",l:"Espanhol / Guarani",t:4,u:"4 mi",g:["Cachaca (cumbia)","Polca paraguaia","Reggaeton","Sertanejo (fronteira)","Pop latino"],o:""},
+858:{c:"uy",n:"Uruguai",l:"Espanhol",t:4,u:"2,4 mi",g:["Cumbia / plancha","Rock uruguaio","Candombe","Reggaeton","Murga"],o:""},
+192:{c:"cu",n:"Cuba",l:"Espanhol",t:4,g:["Reggaeton cubano / reparto","Son & salsa","Timba","Trova","Bolero"],o:"O 'reparto' é o gênero jovem do momento na ilha e na diáspora de Miami."},
+214:{c:"do",n:"Rep. Dominicana",l:"Espanhol",t:3,u:"7 mi",g:["Dembow","Bachata","Merengue","Reggaeton","Salsa"],s:["Bachata urbana","Merengue típico","Trap latino","Gospel","Son"],o:"Dembow dominicano virou exportação global."},
+388:{c:"jm",n:"Jamaica",l:"Inglês / Patois",t:3,g:["Dancehall","Reggae","Gospel","Soca","Hip-hop"],s:["Roots reggae","Dub","Trap dancehall","Lovers rock","Ska"],o:"Influência global desproporcional ao tamanho — berço do reggae e do dancehall."},
+332:{c:"ht",n:"Haiti",l:"Crioulo / Francês",t:4,g:["Kompa","Raboday","Gospel","Zouk","Rap kreyòl"],o:""},
+320:{c:"gt",n:"Guatemala",l:"Espanhol",t:4,u:"7 mi",g:["Reggaeton","Cumbia","Banda / grupera","Evangélica","Pop latino"],o:""},
+340:{c:"hn",n:"Honduras",l:"Espanhol",t:4,u:"4,6 mi",g:["Reggaeton","Punta","Cumbia","Evangélica","Bachata"],o:""},
+222:{c:"sv",n:"El Salvador",l:"Espanhol",t:4,u:"3,5 mi",g:["Reggaeton","Cumbia salvadorenha","Evangélica","Bachata","Pop latino"],o:""},
+558:{c:"ni",n:"Nicarágua",l:"Espanhol",t:4,u:"4 mi",g:["Reggaeton","Cumbia","Palo de mayo","Evangélica","Bachata"],o:""},
+188:{c:"cr",n:"Costa Rica",l:"Espanhol",t:4,u:"3,8 mi",g:["Reggaeton","Pop latino","Cumbia","Cristã","Rock"],o:""},
+591:{c:"pa",n:"Panamá",l:"Espanhol",t:4,u:"2,4 mi",g:["Reggaeton / plena","Típico","Salsa","Dembow","Gospel"],o:"O reggaeton nasceu no Panamá (reggae en español) antes de explodir em Porto Rico."},
+84:{c:"bz",n:"Belize",l:"Inglês / Espanhol",t:4,g:["Punta","Reggaeton","Dancehall","Gospel","Soca"],o:""},
+328:{c:"gy",n:"Guiana",l:"Inglês",t:4,g:["Chutney & soca","Dancehall","Bollywood","Gospel","Reggae"],o:""},
+740:{c:"sr",n:"Suriname",l:"Holandês",t:4,g:["Kaseko","Chutney","Dancehall","Gospel","Zouk"],o:""},
+780:{c:"tt",n:"Trinidad e Tobago",l:"Inglês",t:4,g:["Soca","Dancehall","Chutney","Calypso","Gospel"],o:""},
+// ---------- EUROPA ----------
+620:{c:"pt",n:"Portugal",l:"Português",t:3,u:"7,5 mi",p:"72%",g:["Pop & hip-hop tuga","Fado","Kizomba & afro-house","Pimba","Rock português"],s:["Funaná","Semba","Indie","Eletrônica","Música católica"],o:"Ponte natural entre os mercados lusófonos (Brasil, Angola, Moçambique) e o RPM europeu."},
+372:{c:"ie",n:"Irlanda",l:"Inglês",t:3,u:"4,1 mi",g:["Pop","Hip-hop & drill irlandês","Folk / trad","Rock","Country irlandês"],o:""},
+578:{c:"no",n:"Noruega",l:"Norueguês",t:3,u:"4,3 mi",r:"3,00–6,00",g:["Pop","Rap norueguês","EDM","Black metal & rock","Russemusikk"],o:"3º maior RPM do mundo (~US$ 7,1)."},
+208:{c:"dk",n:"Dinamarca",l:"Dinamarquês",t:3,u:"4,7 mi",r:"3,50–6,50",g:["Pop","Rap dinamarquês","Eletrônica","Rock","Folk"],o:"Maior RPM do mundo (~US$ 8,4) — o público mais valioso por view do YouTube."},
+246:{c:"fi",n:"Finlândia",l:"Finlandês",t:4,u:"4,4 mi",g:["Pop finlandês","Suomirap","Metal","Iskelmä","Eletrônica"],o:"Maior densidade de bandas de metal per capita do mundo."},
+352:{c:"is",n:"Islândia",l:"Islandês",t:4,g:["Pop","Indie & post-rock","Rap islandês","Eletrônica","Folk"],o:""},
+300:{c:"gr",n:"Grécia",l:"Grego",t:4,u:"7,3 mi",g:["Laïko","Pop grego","Trap grego","Rebetiko","Eletrônica"],o:""},
+642:{c:"ro",n:"Romênia",l:"Romeno",t:3,u:"13 mi",g:["Manele","Pop romeno","Trap","Romanian house","Folclor"],s:["Etno","Lăutărească","EDM","Hip-hop","Religioso ortodoxo"],o:"Manele: gênero de enorme audiência e pouco prestígio — oceano azul clássico."},
+100:{c:"bg",n:"Bulgária",l:"Búlgaro",t:4,u:"4,4 mi",g:["Chalga / pop-folk","Pop","Rap","Folclore","Eletrônica"],o:""},
+348:{c:"hu",n:"Hungria",l:"Húngaro",t:4,u:"7 mi",g:["Pop húngaro","Rap","Mulatós / lagzi","Rock","Eletrônica"],o:""},
+203:{c:"cz",n:"Tchéquia",l:"Tcheco",t:4,u:"8 mi",g:["Pop tcheco","Rap","Rock","Folk","Eletrônica"],o:""},
+703:{c:"sk",n:"Eslováquia",l:"Eslovaco",t:4,u:"4 mi",g:["Pop","Rap","Rock","Folclore","Eletrônica"],o:""},
+688:{c:"rs",n:"Sérvia",l:"Sérvio",t:4,u:"4,8 mi",g:["Turbo-folk","Pop","Trap balcânico","Folclore","Rock ex-iugoslavo"],o:"Turbo-folk domina toda a região dos Bálcãs."},
+191:{c:"hr",n:"Croácia",l:"Croata",t:4,u:"2,7 mi",g:["Pop croata","Cajke / turbo-folk","Klapa","Rock","Trap"],o:""},
+70:{c:"ba",n:"Bósnia e Herzegovina",l:"Bósnio",t:4,g:["Narodna / turbo-folk","Sevdah","Pop","Rap","Rock"],o:""},
+499:{c:"me",n:"Montenegro",l:"Montenegrino",t:4,g:["Turbo-folk","Pop","Trap","Folclore","Rock"],o:""},
+807:{c:"mk",n:"Macedônia do Norte",l:"Macedônio",t:4,g:["Pop","Turbo-folk","Rap","Folclore","Tallava"],o:""},
+8:{c:"al",n:"Albânia",l:"Albanês",t:4,g:["Pop albanês","Rap albanês","Tallava","Folclore","Eletrônica"],o:"Exportador surpreendente de hits globais (Dua Lipa, Rita Ora, Ava Max têm raízes albanesas)."},
+705:{c:"si",n:"Eslovênia",l:"Esloveno",t:4,u:"1,6 mi",g:["Pop","Turbo-polka","Rock","Rap","Eletrônica"],o:""},
+804:{c:"ua",n:"Ucrânia",l:"Ucraniano",t:3,u:"22 mi",g:["Pop ucraniano","Rap","Folk moderno (etno)","Rock","Eletrônica"],s:["Estrada","Indie","Worship","Folclore","Trap"],o:"Forte onda de valorização da música em ucraniano desde 2022."},
+112:{c:"by",n:"Bielorrússia",l:"Bielorrusso / Russo",t:4,g:["Pop russo","Rap","Rock","Folk","Eletrônica"],o:""},
+498:{c:"md",n:"Moldova",l:"Romeno",t:4,g:["Pop moldavo","Manele","Folclor","Rap","Eletrônica"],o:""},
+440:{c:"lt",n:"Lituânia",l:"Lituano",t:4,u:"2,1 mi",g:["Pop","Rap","Eletrônica","Rock","Folk"],o:""},
+428:{c:"lv",n:"Letônia",l:"Letão",t:4,u:"1,4 mi",g:["Pop","Rap","Eletrônica","Rock","Coral & folk"],o:""},
+233:{c:"ee",n:"Estônia",l:"Estoniano",t:4,u:"1 mi",g:["Pop","Rap","Eletrônica","Rock","Coral & folk"],o:""},
+442:{c:"lu",n:"Luxemburgo",l:"Luxemburguês / Francês",t:4,g:["Pop","Rap","Eletrônica","Rock","Chanson"],o:""},
+196:{c:"cy",n:"Chipre",l:"Grego / Turco",t:4,g:["Laïko & pop grego","Pop turco","Eletrônica","Rap","Folk"],o:""},
+643:{c:"ru",n:"Rússia",l:"Russo",t:3,g:["Pop russo","Rap russo","Chanson russa","Rock russo","Phonk & eletrônica"],s:["Estrada","Hardbass","Indie","Folk","Trap"],o:"O phonk russo virou fenômeno global no YouTube/TikTok. Monetização de AdSense suspensa no país desde 2022 — audiência ainda gera views monetizáveis fora."},
+// ---------- ORIENTE MÉDIO & ÁSIA CENTRAL ----------
+682:{c:"sa",n:"Arábia Saudita",l:"Árabe",t:3,u:"27 mi",p:"79%",g:["Pop khaleeji","Pop árabe","Rap saudita","Shailat","Religioso (anasheed)"],s:["Clássico árabe","EDM","Trap árabe","Folk bedouin","OST"],o:"Mercado MENA cresce +15,2% a.a.; alto poder aquisitivo e consumo massivo de YouTube."},
+784:{c:"ae",n:"Emirados Árabes",l:"Árabe / Inglês",t:3,u:"8,3 mi",g:["Pop árabe","Khaleeji","Bollywood & malayalam (expatriados)","EDM","Religioso"],o:"População majoritariamente expatriada = mercado multilíngue de RPM alto."},
+376:{c:"il",n:"Israel",l:"Hebraico",t:4,u:"6,8 mi",g:["Pop mizrahi","Rap & hip-hop","Rock israelense","Religioso (hasídico)","Psytrance"],o:""},
+400:{c:"jo",n:"Jordânia",l:"Árabe",t:4,u:"6,5 mi",g:["Pop árabe","Rap jordaniano","Dabke","Religioso","Clássico"],o:""},
+422:{c:"lb",n:"Líbano",l:"Árabe",t:4,u:"3,2 mi",g:["Pop árabe","Dabke","Rap libanês","Clássico (Fairuz)","Eletrônica"],o:"Historicamente o berço criativo do pop árabe."},
+760:{c:"sy",n:"Síria",l:"Árabe",t:4,g:["Pop árabe","Dabke","Clássico","Religioso","Rap"],o:""},
+887:{c:"ye",n:"Iêmen",l:"Árabe",t:4,g:["Pop iemenita","Tradicional","Religioso","Zamil","Rap"],o:""},
+368:{c:"iq",n:"Iraque",l:"Árabe",t:3,u:"22 mi",g:["Pop iraquiano","Chobi / dabke","Maqam","Religioso (latmiyat)","Rap"],o:"Uma das maiores audiências de YouTube do mundo árabe."},
+364:{c:"ir",n:"Irã",l:"Persa",t:4,g:["Pop persa (diáspora)","Rap farsi","Tradicional persa","Rock","Eletrônica"],o:"YouTube oficialmente bloqueado — consumo via VPN e forte cena de diáspora (Los Angeles/'Tehrangeles')."},
+634:{c:"qa",n:"Catar",l:"Árabe",t:4,u:"2,3 mi",g:["Khaleeji","Pop árabe","Religioso","Bollywood (expatriados)","EDM"],o:""},
+414:{c:"kw",n:"Kuwait",l:"Árabe",t:4,u:"3,2 mi",g:["Khaleeji","Pop árabe","Religioso","EDM","Rap"],o:""},
+512:{c:"om",n:"Omã",l:"Árabe",t:4,u:"3,3 mi",g:["Khaleeji","Pop árabe","Tradicional omanense","Religioso","Bollywood"],o:""},
+398:{c:"kz",n:"Cazaquistão",l:"Cazaque / Russo",t:4,g:["Q-pop","Pop russo","Dombra folk","Rap","Toi music"],o:""},
+860:{c:"uz",n:"Uzbequistão",l:"Uzbeque",t:4,g:["Pop uzbeque","Toi (festas)","Rap","Maqom","Pop russo"],o:""},
+417:{c:"kg",n:"Quirguistão",l:"Quirguiz / Russo",t:4,g:["Pop local","Pop russo","Folk (komuz)","Rap","Toi"],o:""},
+762:{c:"tj",n:"Tadjiquistão",l:"Tadjique",t:4,g:["Pop tadjique","Falak / folk","Pop russo","Rap","Religioso"],o:""},
+795:{c:"tm",n:"Turcomenistão",l:"Turcomeno",t:4,g:["Pop estatal","Folk","Pop turco","Rap (underground)","Tradicional"],o:"YouTube bloqueado no país."},
+4:{c:"af",n:"Afeganistão",l:"Dari / Pashto",t:4,g:["Pop afegão (diáspora)","Ghazal","Attan & folk pashto","Música indiana","Religioso"],o:"Música fortemente restringida desde 2021; a cena vive na diáspora."},
+268:{c:"ge",n:"Geórgia",l:"Georgiano",t:4,g:["Pop georgiano","Polifonia tradicional","Rap","Techno (cena de Tbilisi)","Folk"],o:""},
+51:{c:"am",n:"Armênia",l:"Armênio",t:4,g:["Rabiz / pop armênio","Rap","Folk (duduk)","Pop russo","Eletrônica"],o:""},
+31:{c:"az",n:"Azerbaijão",l:"Azeri",t:4,g:["Pop azeri","Meykhana","Mugham","Rap","Pop turco"],o:""},
+// ---------- ÁSIA & OCEANIA ----------
+458:{c:"my",n:"Malásia",l:"Malaio",t:3,u:"25 mi",p:"70%",g:["Pop malaio","Rock malaio","Nasyid","Dangdut","Indie"],s:["Pop Melayu","Hip-hop","K-pop covers","Religioso","Balada"],o:""},
+702:{c:"sg",n:"Singapura",l:"Inglês / Mandarim",t:4,u:"5,2 mi",g:["Mandopop","Pop","Hip-hop","Indie","EDM"],o:""},
+104:{c:"mm",n:"Mianmar",l:"Birmanês",t:4,g:["Pop birmanês","Hip-hop","Rock","Gospel & folk étnico","Clássico"],o:""},
+116:{c:"kh",n:"Camboja",l:"Khmer",t:4,g:["Pop khmer","Romvong","Rap khmer","OST","Revival rock 60s"],o:""},
+418:{c:"la",n:"Laos",l:"Lao",t:4,g:["Mor lam lao","Pop lao","Luk thung","Hip-hop","Folk"],o:""},
+524:{c:"np",n:"Nepal",l:"Nepalês",t:4,g:["Pop nepalês","Lok dohori","Nephop (hip-hop)","Adhunik","Bollywood"],o:""},
+144:{c:"lk",n:"Sri Lanka",l:"Cingalês / Tâmil",t:4,u:"8,1 mi",g:["Pop cingalês","Baila","Rap cingalês","Filmi tâmil & hindi","Devocional"],o:""},
+64:{c:"bt",n:"Butão",l:"Dzongkha",t:4,g:["Rigsar","Pop butanês","Bollywood","Religioso budista","Folk"],o:""},
+96:{c:"bn",n:"Brunei",l:"Malaio",t:4,g:["Pop malaio","Nasyid","Pop asiático","Rock","Tradicional"],o:""},
+626:{c:"tl",n:"Timor-Leste",l:"Tétum / Português",t:4,g:["Pop timorense","Kizomba & música lusófona","Católica / gospel","Hip-hop","Folk"],o:""},
+496:{c:"mn",n:"Mongólia",l:"Mongol",t:4,g:["Mongol pop","Hip-hop mongol","Folk-metal & khöömii (The Hu)","Baladas","Eletrônica"],o:""},
+408:{c:"kp",n:"Coreia do Norte",l:"Coreano",t:4,g:["Música patriótica estatal","Trot norte-coreano","Coral revolucionário","Folk","Instrumental"],o:"Acesso à internet global inexistente para a população."},
+158:{c:"tw",n:"Taiwan",l:"Mandarim",t:3,u:"18 mi",p:"79%",g:["Mandopop","Indie taiwanês","Hip-hop","Hokkien pop","OST"],o:"Capital histórica do Mandopop."},
+554:{c:"nz",n:"Nova Zelândia",l:"Inglês / Maori",t:4,u:"4,1 mi",g:["Pop","Hip-hop","Indie & rock","Reggae maori","Country"],o:""},
+598:{c:"pg",n:"Papua-Nova Guiné",l:"Tok Pisin / Inglês",t:4,g:["Island reggae","Gospel","Pop local (PNG music)","Tradicional","Hip-hop"],o:""},
+242:{c:"fj",n:"Fiji",l:"Fijiano / Inglês",t:4,g:["Island reggae","Gospel","Pop local","Bollywood (indo-fijianos)","Tradicional"],o:""},
+90:{c:"sb",n:"Ilhas Salomão",l:"Inglês",t:4,g:["Island reggae","Gospel","Pop local","Tradicional","Hip-hop"],o:""},
+548:{c:"vu",n:"Vanuatu",l:"Bislama",t:4,g:["Island reggae","String band","Gospel","Pop local","Tradicional"],o:""},
+// ---------- ÁFRICA ----------
+566:{c:"ng",n:"Nigéria",l:"Inglês / Yorubá / Igbo / Hauçá",t:3,u:"27 mi",p:"12%",g:["Afrobeats","Gospel","Hip-hop nigeriano","Fuji","Highlife"],
+ s:["Alté","Street-pop","Juju","Amapiano NG","Igbo highlife"],
+ o:"Epicentro do afrobeats global (Burna Boy, Wizkid, Davido, Rema). Penetração de só 12% = década de crescimento pela frente. África Subsaariana cresce +15,2% a.a."},
+710:{c:"za",n:"África do Sul",l:"Inglês / Zulu / Xhosa",t:3,u:"25 mi",p:"39%",g:["Amapiano","Gospel","Afro-house","Hip-hop SA","Maskandi"],
+ s:["Gqom","Kwaito","Bacardi","Afro-soul","Isicathamiya"],
+ o:"O amapiano saiu daqui e conquistou o mundo — de Lagos a Londres."},
+288:{c:"gh",n:"Gana",l:"Inglês / Twi",t:3,u:"7,8 mi",g:["Afrobeats & highlife","Hiplife","Gospel","Drill ganês (asakaa)","Amapiano"],o:"O drill de Kumasi ('asakaa') é uma das cenas mais criativas da África."},
+404:{c:"ke",n:"Quênia",l:"Suaíli / Inglês",t:3,u:"11 mi",g:["Gengetone","Afrobeats & bongo","Gospel","Benga","Hip-hop"],o:""},
+834:{c:"tz",n:"Tanzânia",l:"Suaíli",t:3,g:["Bongo flava","Singeli","Gospel","Taarab","Afrobeats"],o:"O singeli (eletrônico ultra-acelerado de Dar es Salaam) é aposta de exportação."},
+800:{c:"ug",n:"Uganda",l:"Inglês / Luganda",t:4,g:["Afrobeats ugandense","Kadongo kamu","Gospel","Dancehall","Hip-hop"],o:""},
+646:{c:"rw",n:"Ruanda",l:"Kinyarwanda",t:4,g:["Afrobeats","Gospel","Pop local","Hip-hop","Tradicional"],o:""},
+108:{c:"bi",n:"Burundi",l:"Kirundi",t:4,g:["Afrobeats","Gospel","Pop local","Tradicional (tambores)","Hip-hop"],o:""},
+231:{c:"et",n:"Etiópia",l:"Amárico",t:4,g:["Ethio-pop","Tizita & tradicional","Gospel ortodoxo","Hip-hop","Azmari"],o:"Escala pentatônica única — som imediatamente reconhecível."},
+706:{c:"so",n:"Somália",l:"Somali",t:4,g:["Pop somali","Qaraami","Religioso","Hip-hop da diáspora","Folk"],o:""},
+262:{c:"dj",n:"Djibuti",l:"Somali / Árabe",t:4,g:["Pop local","Tradicional","Religioso","Pop árabe","Hip-hop"],o:""},
+232:{c:"er",n:"Eritreia",l:"Tigrínia",t:4,g:["Tigrinya pop","Guayla","Tradicional","Religioso","Pop da diáspora"],o:""},
+728:{c:"ss",n:"Sudão do Sul",l:"Inglês / Árabe juba",t:4,g:["Afrobeats sul-sudanês","Gospel","Hip-hop","Tradicional","Dancehall"],o:""},
+729:{c:"sd",n:"Sudão",l:"Árabe",t:4,g:["Pop sudanês","Haqiba","Rap","Religioso","Folk núbio"],o:""},
+180:{c:"cd",n:"RD Congo",l:"Francês / Lingala",t:3,g:["Rumba congolesa","Ndombolo","Gospel","Rap","Soukous"],
+ o:"A rumba congolesa é patrimônio da UNESCO e influencia toda a África. Fally Ipupa é superstar continental."},
+178:{c:"cg",n:"Congo",l:"Francês / Lingala",t:4,g:["Rumba","Ndombolo","Gospel","Rap","Soukous"],o:""},
+24:{c:"ao",n:"Angola",l:"Português",t:3,g:["Kuduro","Kizomba","Semba","Afro-house","Gospel"],
+ o:"Mercado lusófono em crescimento — ponte natural para criadores brasileiros e portugueses."},
+508:{c:"mz",n:"Moçambique",l:"Português",t:4,g:["Marrabenta","Pandza","Afro-house","Gospel","Hip-hop moçambicano"],o:"Mercado lusófono — oportunidade para conteúdo em português."},
+716:{c:"zw",n:"Zimbábue",l:"Inglês / Shona",t:4,g:["Zimdancehall","Sungura","Gospel","Afro-pop","Chimurenga"],o:""},
+894:{c:"zm",n:"Zâmbia",l:"Inglês",t:4,g:["Zed beats / afro-pop","Gospel","Kalindula","Hip-hop","Dancehall"],o:""},
+454:{c:"mw",n:"Malawi",l:"Chichewa / Inglês",t:4,g:["Gospel","Afro-pop","Hip-hop","Reggae & dancehall","Tradicional"],o:""},
+72:{c:"bw",n:"Botsuana",l:"Inglês / Tswana",t:4,g:["Afro-pop","House & amapiano","Gospel","Kwaito","Tradicional"],o:""},
+516:{c:"na",n:"Namíbia",l:"Inglês",t:4,g:["Afro-pop","House & amapiano","Gospel","Kwaito","Shambo"],o:""},
+426:{c:"ls",n:"Lesoto",l:"Sesotho",t:4,g:["Famo","Gospel","Amapiano","Afro-pop","Hip-hop"],o:""},
+748:{c:"sz",n:"Essuatíni",l:"Suázi",t:4,g:["Gospel","Amapiano","Afro-pop","Tradicional","House"],o:""},
+450:{c:"mg",n:"Madagascar",l:"Malgaxe",t:4,g:["Salegy","Pop malgaxe","Gospel","Hip-hop","Tsapiky"],o:""},
+686:{c:"sn",n:"Senegal",l:"Francês / Wolof",t:3,g:["Mbalax","Afrobeats","Rap galsen","Religioso (mouride)","Folk acústico"],o:"Uma das cenas de rap mais antigas e respeitadas da África."},
+466:{c:"ml",n:"Mali",l:"Francês / Bambara",t:4,g:["Wassoulou & mandinga","Rap malinês","Blues do deserto","Griot tradicional","Afrobeats"],o:""},
+854:{c:"bf",n:"Burkina Faso",l:"Francês",t:4,g:["Afrobeats","Rap burkinabê","Tradicional mossi","Coupé-décalé","Gospel"],o:""},
+384:{c:"ci",n:"Costa do Marfim",l:"Francês",t:3,g:["Coupé-décalé","Zouglou","Afrobeats","Rap ivoiriano","Gospel"],o:"Abidjan é a capital da música francófona africana."},
+324:{c:"gn",n:"Guiné",l:"Francês",t:4,g:["Mandingue","Afrobeats","Rap guineense","Griot tradicional","Zouk"],o:""},
+694:{c:"sl",n:"Serra Leoa",l:"Inglês / Krio",t:4,g:["Afrobeats","Gbema","Gospel","Dancehall","Hip-hop"],o:""},
+430:{c:"lr",n:"Libéria",l:"Inglês",t:4,g:["Hipco","Afrobeats","Gospel","Dancehall","Hip-hop"],o:""},
+204:{c:"bj",n:"Benin",l:"Francês",t:4,g:["Afrobeats","Tradicional vodun","Gospel","Rap","Coupé-décalé"],o:""},
+768:{c:"tg",n:"Togo",l:"Francês",t:4,g:["Afrobeats","Gospel","Rap togolês","Coupé-décalé","Tradicional"],o:""},
+120:{c:"cm",n:"Camarões",l:"Francês / Inglês",t:4,g:["Makossa","Bikutsi","Afrobeats","Gospel","Rap"],o:""},
+266:{c:"ga",n:"Gabão",l:"Francês",t:4,g:["Afrobeats","Rumba & soukous","Gospel","Rap","Tradicional"],o:""},
+226:{c:"gq",n:"Guiné Equatorial",l:"Espanhol / Português",t:4,g:["Afrobeats","Rumba","Gospel","Rap","Tradicional"],o:""},
+140:{c:"cf",n:"Rep. Centro-Africana",l:"Francês / Sango",t:4,g:["Afrobeats","Rumba","Gospel","Rap","Tradicional"],o:""},
+148:{c:"td",n:"Chade",l:"Francês / Árabe",t:4,g:["Pop local","Tradicional","Religioso","Rap","Afrobeats"],o:""},
+562:{c:"ne",n:"Níger",l:"Francês / Hauçá",t:4,g:["Tradicional tuaregue","Rap nigerino","Afrobeats","Religioso","Blues do deserto"],o:""},
+478:{c:"mr",n:"Mauritânia",l:"Árabe",t:4,g:["Música moura (griot)","Pop árabe","Rap","Religioso","Tradicional"],o:""},
+788:{c:"tn",n:"Tunísia",l:"Árabe",t:4,u:"7 mi",g:["Rap tunisiano","Pop árabe","Mezoued","Malouf","Eletrônica"],o:"Uma das cenas de rap mais fortes do mundo árabe."},
+434:{c:"ly",n:"Líbia",l:"Árabe",t:4,g:["Pop árabe","Rap líbio","Folk & malouf","Religioso","Reggae líbio"],o:""},
+504:{c:"ma",n:"Marrocos",l:"Árabe / Francês",t:3,u:"21 mi",g:["Rap marroquino","Pop árabe","Chaabi","Gnawa","Raï"],o:"Maior cena de rap do Magrebe; artistas locais dominam o YouTube nacional."},
+12:{c:"dz",n:"Argélia",l:"Árabe / Francês",t:3,u:"21 mi",g:["Raï","Rap argelino","Pop árabe","Kabyle","Chaabi"],o:"Berço do raï, gênero histórico de exportação."},
+732:{c:"eh",n:"Saara Ocidental",l:"Árabe",t:4,g:["Haul sahauí","Pop árabe","Tradicional","Religioso","Rap"],o:""},
+// ---------- OUTROS ----------
+304:{c:"gl",n:"Groenlândia",l:"Groenlandês / Dinamarquês",t:4,g:["Pop & rock groenlandês","Folk inuíte","Hip-hop","Pop dinamarquês","Coral"],o:""},
+275:{c:"ps",n:"Palestina",l:"Árabe",t:4,g:["Pop árabe","Rap palestino","Dabke","Religioso","Clássico"],o:""}
+};
+// Aliases para países cujo nome no mapa não bate com código ISO (ex.: Kosovo)
+const ALIAS_NOME = {
+ "Kosovo":{c:"xk",n:"Kosovo",l:"Albanês",t:4,g:["Pop albanês","Rap","Tallava","Folclore","Eletrônica"],o:""},
+ "N. Cyprus":{c:"cy",n:"Chipre do Norte",l:"Turco",t:4,g:["Pop turco","Arabesk","Folk","Rap","Eletrônica"],o:""},
+ "Somaliland":{c:"so",n:"Somalilândia",l:"Somali",t:4,g:["Pop somali","Qaraami","Religioso","Hip-hop","Folk"],o:""}
+};
+/* ===================== FIM DA BASE DE DADOS ===================== */
+
+const CORES = {1:"#e0a832", 2:"#2f5da8", 3:"#3d7a5c", 4:"#2a3a52", 0:"#1b2638"};
+const bandeira = c => c ? c.toUpperCase().replace(/./g, ch => String.fromCodePoint(127397 + ch.charCodeAt())) : "🌍";
+
+const svg = d3.select("#mapa");
+const W = 1400, H = 720;
+svg.attr("viewBox", `0 0 ${W} ${H}`);
+const g = svg.append("g");
+const tooltip = document.getElementById("tooltip");
+const painel = document.getElementById("painel");
+let paises = [];
+
+function dadosDe(f){
+  const id = String(Number(f.id));
+  return DADOS[id] || ALIAS_NOME[f.properties.name] || null;
+}
+
+fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json")
+  .then(r => r.json())
+  .then(topo => {
+    const geo = topojson.feature(topo, topo.objects.countries);
+    paises = geo.features;
+    const proj = d3.geoNaturalEarth1().fitSize([W, H], geo);
+    const path = d3.geoPath(proj);
+
+    g.selectAll("path").data(paises).join("path")
+      .attr("class", "pais")
+      .attr("d", path)
+      .attr("fill", f => { const d = dadosDe(f); return CORES[d ? d.t : 0]; })
+      .on("mousemove", (ev, f) => mostrarTooltip(ev, f))
+      .on("mouseleave", () => tooltip.style.display = "none")
+      .on("click", (ev, f) => abrirPainel(f));
+
+    svg.call(d3.zoom().scaleExtent([1, 8]).on("zoom", ev => g.attr("transform", ev.transform)));
+  })
+  .catch(() => document.getElementById("erro").style.display = "block");
+
+function mostrarTooltip(ev, f){
+  const d = dadosDe(f);
+  const nome = d ? d.n : f.properties.name;
+  let html = `<h3>${d ? bandeira(d.c) : "🌍"} ${nome}</h3>`;
+  if (d) {
+    html += `<ol>${d.g.map(x => `<li>${x}</li>`).join("")}</ol><div class="dica">👆 Clique para subgêneros, audiência e mercado</div>`;
+  } else {
+    html += `<div class="dica">Dados em atualização — edite a base no código.</div>`;
+  }
+  tooltip.innerHTML = html;
+  tooltip.style.display = "block";
+  const x = Math.min(ev.clientX + 16, window.innerWidth - 290);
+  const y = Math.min(ev.clientY + 16, window.innerHeight - 200);
+  tooltip.style.left = x + "px";
+  tooltip.style.top = y + "px";
+}
+
+function abrirPainel(f){
+  const d = dadosDe(f);
+  const nome = d ? d.n : f.properties.name;
+  let html = `<h2>${d ? bandeira(d.c) : "🌍"} ${nome}</h2>`;
+  if (!d) {
+    html += `<p class="sub">Ainda sem dados detalhados para este país.</p>`;
+  } else {
+    html += `<p class="sub">Idioma principal: ${d.l || "—"}</p>`;
+    const stats = [];
+    if (d.u) stats.push([d.u, "Usuários de YouTube"]);
+    if (d.p) stats.push([d.p, "Penetração YouTube"]);
+    if (d.r) stats.push(["US$ " + d.r, "RPM música (por mil views)"]);
+    if (d.m) stats.push([d.m, "Mercado fonográfico"]);
+    if (stats.length) html += `<div class="stats">${stats.map(s => `<div class="stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join("")}</div>`;
+    html += `<h4>🎵 Top 5 ritmos</h4><ol>${d.g.map(x => `<li>${x}</li>`).join("")}</ol>`;
+    if (d.s) html += `<h4>🎧 Subgêneros & cenas</h4><div class="tags">${d.s.map(x => `<span class="tag">${x}</span>`).join("")}</div>`;
+    if (d.o) html += `<h4>💡 Observações de mercado</h4><div class="obs">${d.o}</div>`;
+  }
+  document.getElementById("painel-conteudo").innerHTML = html;
+  painel.classList.add("aberto");
+}
+function fecharPainel(){ painel.classList.remove("aberto"); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") fecharPainel(); });
+
+// Busca simples: encontra o país e abre o painel
+document.getElementById("busca").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) return;
+  const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); // remove acentos
+  const alvo = paises.find(f => {
+    const d = dadosDe(f);
+    return (d && norm(d.n).includes(norm(q))) || norm(f.properties.name).includes(norm(q));
+  });
+  if (alvo) abrirPainel(alvo);
+});
+</script>
+</body>
+</html>
